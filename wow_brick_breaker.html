@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>WOW Brick Breaker</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: #111; color: #f5f5f5; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { display: flex; justify-content: center; padding: 18px 12px 28px; }
+  main { width: min(100%, 460px); text-align: center; }
+  h1 { margin: 4px 0 12px; font-size: 30px; letter-spacing: .22em; }
+  .stats { display: flex; justify-content: space-between; gap: 12px; margin: 0 4px 10px; color: #ddd; font-size: 15px; }
+  .game-wrap { position: relative; width: 100%; }
+  canvas { display: block; width: 100%; height: auto; background: #080808; border: 2px solid #555; border-radius: 8px; touch-action: none; }
+  #message { min-height: 28px; margin: 12px 0 8px; font-weight: 650; }
+  .controls { display: flex; justify-content: center; gap: 18px; margin-top: 10px; }
+  .controls button, #restart { border: 1px solid #777; border-radius: 10px; background: #292929; color: white; font-size: 24px; min-width: 118px; height: 58px; touch-action: none; }
+  #restart { display: none; min-width: 160px; height: 46px; margin-top: 8px; font-size: 16px; background: #eee; color: #111; border: 0; touch-action: manipulation; }
+  .hint { color: #aaa; font-size: 12px; margin-top: 12px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<main>
+  <h1>WOW</h1>
+  <div class="stats">
+    <span>남은 기회: <b id="lives">3</b></span>
+    <span>점수: <b id="score">0</b></span>
+  </div>
+  <div class="game-wrap"><canvas id="game" width="420" height="600" aria-label="WOW 벽돌 깨기 게임"></canvas></div>
+  <div id="message" role="status">좌우 버튼으로 패들을 움직이세요!</div>
+  <div class="controls">
+    <button id="left" aria-label="왼쪽으로 이동">◀</button>
+    <button id="right" aria-label="오른쪽으로 이동">▶</button>
+  </div>
+  <button id="restart">다시 시작</button>
+  <div class="hint">컴퓨터: ← → 또는 A / D 키<br>휴대폰: 화면 아래 ◀ ▶ 버튼을 누르고 있기</div>
+</main>
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const $ = id => document.getElementById(id);
+  let ball, paddle, bricks, lives, score, running = false, raf = 0;
+  let leftPressed = false, rightPressed = false;
+
+  function createBricks() {
+    bricks = [];
+    const colors = ['#d95b5b', '#d99a3d', '#65a96d', '#4d91c5', '#9272bd'];
+    for (let row = 0; row < 5; row++) {
+      for (let col = 0; col < 6; col++) {
+        bricks.push({
+          x: 13 + col * 66, y: 62 + row * 35,
+          w: 60, h: 26, alive: true, color: colors[row]
+        });
+      }
+    }
+  }
+
+  function updateStats() {
+    $('lives').textContent = lives;
+    $('score').textContent = score;
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    // Bricks with WOW written on every brick
+    for (const b of bricks) {
+      if (!b.alive) continue;
+      ctx.fillStyle = b.color;
+      ctx.fillRect(b.x, b.y, b.w, b.h);
+      ctx.strokeStyle = 'rgba(255,255,255,.35)';
+      ctx.strokeRect(b.x + .5, b.y + .5, b.w - 1, b.h - 1);
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 12px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('WOW', b.x + b.w / 2, b.y + b.h / 2 + .5);
+    }
+    // Ball
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff';
+    ctx.fill();
+    // Paddle
+    ctx.fillStyle = '#eee';
+    ctx.fillRect(paddle.x, paddle.y, paddle.w, paddle.h);
+  }
+
+  function finish(won) {
+    running = false;
+    cancelAnimationFrame(raf);
+    $('message').textContent = won ? '🎉 승리! 모든 WOW 벽돌을 깼어요!' : '게임 오버! 기회를 모두 사용했어요.';
+    $('restart').style.display = 'inline-block';
+  }
+
+  function resetBall() {
+    ball.x = paddle.x + paddle.w / 2;
+    ball.y = paddle.y - 15;
+    ball.dx = 3;
+    ball.dy = -4;
+  }
+
+  function startGame() {
+    cancelAnimationFrame(raf);
+    lives = 3; score = 0;
+    paddle = { x: 160, y: 555, w: 100, h: 12 };
+    ball = { x: 210, y: 540, r: 7, dx: 3, dy: -4 };
+    createBricks();
+    updateStats();
+    $('message').textContent = '모든 WOW 벽돌을 깨세요!';
+    $('restart').style.display = 'none';
+    running = true;
+    draw();
+    raf = requestAnimationFrame(loop);
+  }
+
+  function loop() {
+    if (!running) return;
+    if (leftPressed) paddle.x -= 5;
+    if (rightPressed) paddle.x += 5;
+    paddle.x = Math.max(0, Math.min(W - paddle.w, paddle.x));
+
+    const prevY = ball.y;
+    ball.x += ball.dx;
+    ball.y += ball.dy;
+
+    if (ball.x - ball.r <= 0) { ball.x = ball.r; ball.dx = Math.abs(ball.dx); }
+    if (ball.x + ball.r >= W) { ball.x = W - ball.r; ball.dx = -Math.abs(ball.dx); }
+    if (ball.y - ball.r <= 0) { ball.y = ball.r; ball.dy = Math.abs(ball.dy); }
+
+    // Paddle collision only while the ball is moving downward.
+    if (ball.dy > 0 &&
+        prevY + ball.r <= paddle.y &&
+        ball.y + ball.r >= paddle.y &&
+        ball.x >= paddle.x && ball.x <= paddle.x + paddle.w) {
+      ball.y = paddle.y - ball.r;
+      ball.dy = -Math.abs(ball.dy);
+      const offset = (ball.x - (paddle.x + paddle.w / 2)) / (paddle.w / 2);
+      ball.dx = offset * 5;
+    }
+
+    // Brick collision
+    for (const b of bricks) {
+      if (!b.alive) continue;
+      if (ball.x + ball.r > b.x && ball.x - ball.r < b.x + b.w &&
+          ball.y + ball.r > b.y && ball.y - ball.r < b.y + b.h) {
+        b.alive = false;
+        ball.dy *= -1;
+        score += 10;
+        updateStats();
+        break;
+      }
+    }
+
+    if (bricks.every(b => !b.alive)) {
+      draw(); finish(true); return;
+    }
+
+    if (ball.y - ball.r > H) {
+      lives--;
+      updateStats();
+      if (lives <= 0) { draw(); finish(false); return; }
+      resetBall();
+    }
+
+    draw();
+    raf = requestAnimationFrame(loop);
+  }
+
+  function bindHold(id, dir) {
+    const button = $(id);
+    const set = value => {
+      if (dir === 'left') leftPressed = value;
+      else rightPressed = value;
+    };
+    button.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      set(true);
+    });
+    // Listen on the whole document so movement continues even if the finger
+    // slides off the button, and always stops when the finger is released.
+    document.addEventListener('pointerup', () => set(false));
+    document.addEventListener('pointercancel', () => set(false));
+    window.addEventListener('blur', () => set(false));
+  }
+  bindHold('left', 'left');
+  bindHold('right', 'right');
+
+  // Also allow holding the left/right side of the game board itself.
+  let boardPointer = null;
+  canvas.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    boardPointer = e.pointerId;
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width;
+    leftPressed = x < 0.5;
+    rightPressed = x >= 0.5;
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (boardPointer !== e.pointerId) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width;
+    leftPressed = x < 0.5;
+    rightPressed = x >= 0.5;
+  });
+  const releaseBoard = e => {
+    if (boardPointer !== e.pointerId) return;
+    boardPointer = null;
+    leftPressed = rightPressed = false;
+  };
+  canvas.addEventListener('pointerup', releaseBoard);
+  canvas.addEventListener('pointercancel', releaseBoard);
+
+  window.addEventListener('keydown', e => {
+    if (['ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
+    if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') leftPressed = true;
+    if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') rightPressed = true;
+  }, { passive: false });
+  window.addEventListener('keyup', e => {
+    if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') leftPressed = false;
+    if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') rightPressed = false;
+  });
+  window.addEventListener('blur', () => { leftPressed = rightPressed = false; });
+  $('restart').addEventListener('click', startGame);
+
+  startGame();
+})();
+</script>
+</body>
+</html>
